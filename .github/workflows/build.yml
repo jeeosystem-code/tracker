@@ -43,7 +43,33 @@ jobs:
 
       - name: Build debug APK
         working-directory: ${{ steps.proj.outputs.dir }}
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/full-build-log.txt"
+
+      - name: Extract errors (only on failure)
+        if: failure()
+        run: |
+          LOG="$GITHUB_WORKSPACE/full-build-log.txt"
+          {
+            echo "Build errors"
+            echo "============"
+            grep -nE '^e: |^w: .*error|What went wrong|FAILURE:|Execution failed|Could not |error:' "$LOG" | head -n 40
+            echo
+            echo "---- Details ----"
+            grep -A 12 'What went wrong' "$LOG" | head -n 60
+          } > "$GITHUB_WORKSPACE/error-summary.txt" || true
+          { echo '### Build failed'; echo '```'; head -n 80 "$GITHUB_WORKSPACE/error-summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload error log (only on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Build-Error-Log
+          path: |
+            full-build-log.txt
+            error-summary.txt
+          if-no-files-found: ignore
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
